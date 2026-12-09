@@ -350,6 +350,40 @@ export const DesktopCliCommandStateSchema = Schema.Struct({
 });
 export type DesktopCliCommandState = typeof DesktopCliCommandStateSchema.Type;
 
+/** One session for every pulls.review tab, so its trust token and settings survive restarts. */
+export const DESKTOP_PULLS_REVIEW_PARTITION = "persist:t3code-pulls-review";
+
+export const DesktopPullsReviewTargetSchema = Schema.Struct({
+  /** `owner/repo` on github.com, the only host pulls.review reads. */
+  repository: Schema.String.check(Schema.isPattern(/^[\w.-]+\/[\w.-]+$/)),
+  number: Schema.Int.check(Schema.isGreaterThan(0)),
+});
+export type DesktopPullsReviewTarget = typeof DesktopPullsReviewTargetSchema.Type;
+
+/** Why the pulls.review server did not start; the client words each one for the user. */
+export const DesktopPullsReviewFailureReasonSchema = Schema.Literals([
+  "node-missing",
+  "port-in-use",
+  "unexpected-origin",
+  "not-ready",
+  "failed",
+]);
+export type DesktopPullsReviewFailureReason = typeof DesktopPullsReviewFailureReasonSchema.Type;
+
+export const DesktopPullsReviewFailureSchema = Schema.Struct({
+  ok: Schema.Literal(false),
+  reason: DesktopPullsReviewFailureReasonSchema,
+  /** The server's last output lines, for a details block; may be empty. */
+  details: Schema.String,
+});
+export type DesktopPullsReviewFailure = typeof DesktopPullsReviewFailureSchema.Type;
+
+export const DesktopPullsReviewOpenResultSchema = Schema.Union([
+  Schema.Struct({ ok: Schema.Literal(true), url: Schema.String }),
+  DesktopPullsReviewFailureSchema,
+]);
+export type DesktopPullsReviewOpenResult = typeof DesktopPullsReviewOpenResultSchema.Type;
+
 export interface DesktopUpdateActionResult {
   accepted: boolean;
   completed: boolean;
@@ -1182,6 +1216,10 @@ export interface DesktopBridge {
     install: () => Promise<DesktopCliCommandState>;
     uninstall: () => Promise<DesktopCliCommandState>;
     addToPath: () => Promise<DesktopCliCommandState>;
+  };
+  pullsReview: {
+    /** Starts the shared pulls.review server if needed; the URL is the pull request's page. */
+    open: (target: DesktopPullsReviewTarget) => Promise<DesktopPullsReviewOpenResult>;
   };
   webLinks: {
     setReady: (ready: boolean) => Promise<void>;

@@ -1012,6 +1012,31 @@ describe("rightPanelStore", () => {
     expect(state.surfaces[0]).not.toHaveProperty("revealUrl");
   });
 
+  it("keeps one pulls.review tab per pull request across reopen, reload and close", async () => {
+    const target = { repository: "antfu/pulls.review", number: 12 };
+    const id = "pulls-review:antfu/pulls.review#12";
+    const store = useRightPanelStore.getState();
+    store.openPullsReview(refA, target);
+    store.open(refA, "diff");
+    store.openPullsReview(refA, target);
+    const state = () =>
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
+    expect(state().surfaces.map((surface) => surface.id)).toEqual([id, "diff"]);
+    expect(state().activeSurfaceId).toBe(id);
+
+    await reloadRightPanelStore();
+    expect(state().surfaces[0]).toEqual({ id, kind: "pulls-review", ...target });
+
+    store.closeSurface(refA, id);
+    await reopenClosedView(useClosedViewStore.getState().entries[0]!, {
+      workspaceAvailable: true,
+      openPreview: () => {
+        throw new Error("A pulls.review tab must not create a browser session");
+      },
+    });
+    expect(state().activeSurfaceId).toBe(id);
+  });
+
   it("holds a clicked link until the panel settles it, and a later link replaces it", async () => {
     const pr = { projectId: "project-a", repository: "pingdotgg/t3code", number: 4909 };
     const id = pullRequestSurfaceId(pr);
