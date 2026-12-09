@@ -55,6 +55,7 @@ import * as DesktopWslBackend from "../wsl/DesktopWslBackend.ts";
 import * as BrowserImport from "../preview/BrowserImport/BrowserImport.ts";
 import * as DesktopBackendConfiguration from "../backend/DesktopBackendConfiguration.ts";
 import * as DesktopCliCommand from "./DesktopCliCommand.ts";
+import * as DesktopPullsReview from "./DesktopPullsReview.ts";
 import * as DesktopCliShim from "./DesktopCliShim.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as DesktopConnectionCatalogStore from "./DesktopConnectionCatalogStore.ts";
@@ -194,6 +195,9 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
         Effect.provideService(DesktopRendererHistory.DesktopRendererHistory, {
           shutdown: stub.flushRendererHistory ?? Effect.void,
         } as DesktopRendererHistory.DesktopRendererHistory["Service"]),
+        Effect.provideService(DesktopPullsReview.DesktopPullsReview, {
+          stop: Effect.void,
+        } as unknown as DesktopPullsReview.DesktopPullsReview["Service"]),
       );
     return yield* runApp.pipe(
       Effect.provide(

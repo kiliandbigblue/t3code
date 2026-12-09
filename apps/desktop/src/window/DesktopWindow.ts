@@ -11,7 +11,11 @@ import * as Semaphore from "effect/Semaphore";
 import * as Electron from "electron";
 import { msg } from "gt-i18n";
 
-import { type DesktopSnapShotEvent, DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
+import {
+  type DesktopSnapShotEvent,
+  DEFAULT_CLIENT_SETTINGS,
+  DESKTOP_PULLS_REVIEW_PARTITION,
+} from "@t3tools/contracts";
 
 import * as DesktopAssets from "../app/DesktopAssets.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
@@ -46,6 +50,8 @@ import { makeQuitShortcutHandler } from "./QuitHold.ts";
 import { copyContextMenuImage } from "./ContextMenuImage.ts";
 
 const TITLEBAR_HEIGHT = 40;
+/** Webview partitions for embedded pages that are not preview browser tabs. */
+const PLAIN_GUEST_PARTITIONS: ReadonlyArray<string> = [DESKTOP_PULLS_REVIEW_PARTITION];
 
 class ContextMenuImageCopyError extends Schema.TaggedError<ContextMenuImageCopyError>()(
   "ContextMenuImageCopyError",
@@ -619,17 +625,35 @@ export const make = Effect.gen(function* () {
       yield* electronWindow.destroyAll;
       return Option.none();
     }
+    // A preview guest is a browser tab the preview manager drives; a plain guest is a sandboxed page.
+    const guestKind = (partition: unknown): "preview" | "plain" | null =>
+      typeof partition !== "string"
+        ? null
+        : PLAIN_GUEST_PARTITIONS.includes(partition)
+          ? "plain"
+          : previewManager.isBrowserPartition(partition)
+            ? "preview"
+            : null;
+    const isPlainGuest = (contents: Electron.WebContents) =>
+      PLAIN_GUEST_PARTITIONS.some(
+        (partition) => contents.session === Electron.session.fromPartition(partition),
+      );
+    const denyAndOpenExternal = ({ url }: Electron.HandlerDetails) => {
+      if (Option.isSome(ElectronShell.parseSafeExternalUrl(url))) {
+        void runPromise(electronShell.openExternal(url));
+      }
+      return { action: "deny" } as const;
+    };
     window.webContents.on("will-attach-webview", (event, webPreferences, params) => {
-      if (
-        typeof params.partition !== "string" ||
-        !previewManager.isBrowserPartition(params.partition)
-      ) {
+      const kind = guestKind(params.partition);
+      if (kind === null) {
         event.preventDefault();
         return;
       }
       webPreferences.sandbox = true;
       webPreferences.nodeIntegration = false;
       webPreferences.nodeIntegrationInSubFrames = false;
+      if (kind === "plain") return;
       webPreferences.contextIsolation = false;
       webPreferences.disableHtmlFullscreenWindowResize = true;
       if (previewPasskeys.bridgeEnabled) {
@@ -738,15 +762,14 @@ export const make = Effect.gen(function* () {
     installContextMenu(window, window.webContents);
     window.webContents.on("did-attach-webview", (_event, contents) => {
       installContextMenu(window, contents);
+      if (isPlainGuest(contents)) {
+        contents.setWindowOpenHandler(denyAndOpenExternal);
+        return;
+      }
       void runPromise(previewManager.prepareWebview(contents));
     });
 
-    window.webContents.setWindowOpenHandler(({ url }) => {
-      if (Option.isSome(ElectronShell.parseSafeExternalUrl(url))) {
-        void runPromise(electronShell.openExternal(url));
-      }
-      return { action: "deny" };
-    });
+    window.webContents.setWindowOpenHandler(denyAndOpenExternal);
     window.webContents.on("will-navigate", (event, url) => {
       if (
         isSameOriginRendererNavigation({

@@ -1,6 +1,7 @@
 import { pipe } from "effect/Function";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import type {
+  DesktopPullsReviewTarget,
   EnvironmentId,
   ScopedThreadRef,
   ThreadPullRequestLink,
@@ -14,7 +15,7 @@ import {
   visibleThreadPullRequests,
 } from "@t3tools/client-runtime/thread-pull-requests";
 import { T, useMessages, Var } from "gt-react";
-import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronUpIcon, ScanEye } from "lucide-react";
 import { useState, type ComponentProps, type MouseEvent as ReactMouseEvent } from "react";
 
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
@@ -24,7 +25,10 @@ import {
 } from "@t3tools/client-runtime/change-request-links";
 
 import type { ComposerThreadTarget } from "~/composerDraftStore";
+import { cn } from "~/lib/utils";
+import { useRightPanelStore } from "~/rightPanelStore";
 import { useProjects, useQuietThreadShell } from "~/state/entities";
+import { usePrimaryEnvironmentId } from "~/state/environments";
 import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 
@@ -35,7 +39,12 @@ import {
   useThreadDisplayedPullRequest,
 } from "../ThreadStatusIndicators";
 
+import { pullsReviewTarget } from "../pullsReview/pullsReview.logic";
 import { ThreadDetailsPrRow } from "./ThreadDetailsPrRow";
+import {
+  THREAD_DETAILS_PANEL_ICON_CLASS,
+  THREAD_DETAILS_PANEL_LABEL_CLASS,
+} from "./threadDetailsPanelStyles";
 
 function ThreadDetailsPrLinkRow({
   environmentId,
@@ -81,16 +90,46 @@ function ThreadDetailsPrLinkRow({
   );
 }
 
+/** The desktop app serves pulls.review itself, so only its own environment's threads get it. */
+function OpenInPullsReviewRow({
+  threadRef,
+  target,
+}: {
+  threadRef: ScopedThreadRef;
+  target: DesktopPullsReviewTarget;
+}) {
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  if (
+    threadRef.environmentId !== primaryEnvironmentId ||
+    window.desktopBridge?.pullsReview === undefined
+  ) {
+    return null;
+  }
+  return (
+    <ThreadDetailsControl
+      part="row"
+      onClick={() => useRightPanelStore.getState().openPullsReview(threadRef, target)}
+    >
+      <ScanEye aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+      <span className={cn("min-w-0 flex-1 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+        <T>Open in pulls.review</T>
+      </span>
+    </ThreadDetailsControl>
+  );
+}
+
 function ThreadDetailsPrRows({
   threadRef,
   links,
   currentLink,
+  pullsReview,
   onOpenLink,
   ...row
 }: ComponentProps<typeof ThreadDetailsPrRow> & {
   threadRef: ScopedThreadRef;
   links: ReadonlyArray<ThreadPullRequestLink>;
   currentLink: ThreadPullRequestLink | null;
+  pullsReview: DesktopPullsReviewTarget | null;
   onOpenLink: (event: ReactMouseEvent<HTMLElement>, url: string) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -109,7 +148,14 @@ function ThreadDetailsPrRows({
               watching: false,
             },
           });
-  const currentRow = <ThreadDetailsPrRow {...row} onStopWatching={stopWatching(currentLink)} />;
+  const currentRow = (
+    <>
+      <ThreadDetailsPrRow {...row} onStopWatching={stopWatching(currentLink)} />
+      {pullsReview === null ? null : (
+        <OpenInPullsReviewRow threadRef={threadRef} target={pullsReview} />
+      )}
+    </>
+  );
   const rest =
     currentLink === null
       ? []
@@ -206,6 +252,7 @@ export function ThreadDetailsThreadPrRows({
       threadRef={threadRef}
       links={thread?.pullRequests ?? []}
       currentLink={currentLink}
+      pullsReview={pullsReviewTarget(url)}
       onOpenLink={openPrLink}
       environmentId={threadRef.environmentId}
       pr={pr}

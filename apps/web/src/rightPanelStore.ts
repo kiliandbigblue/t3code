@@ -3,7 +3,15 @@ import {
   scopedThreadKey,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, RunId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
+import {
+  DesktopPullsReviewTargetSchema,
+  EnvironmentId,
+  RunId,
+  ThreadId,
+  type DesktopPullsReviewTarget,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
@@ -25,8 +33,17 @@ const RIGHT_PANEL_KINDS = [
   "pull-requests",
   "issue",
   "side-chat",
+  "pulls-review",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
+/** Kinds whose surfaces carry a target, so they have their own open action. */
+type ParameterizedPanelKind =
+  | "file"
+  | "terminal"
+  | "pull-request"
+  | "issue"
+  | "side-chat"
+  | "pulls-review";
 
 export type PullRequestDetailTab = "summary" | "guide" | "timeline" | "code";
 
@@ -96,7 +113,9 @@ export type RightPanelSurface =
       key: string;
       url?: string;
     }
-  | { id: `side-chat:${string}`; kind: "side-chat"; threadId: ThreadId };
+  | { id: `side-chat:${string}`; kind: "side-chat"; threadId: ThreadId }
+  /** A github.com pull request in the desktop app's local pulls.review server. */
+  | ({ id: `pulls-review:${string}`; kind: "pulls-review" } & DesktopPullsReviewTarget);
 
 const RIGHT_PANEL_STORAGE_KEY = "t3code:right-panel-state:v2";
 const RIGHT_PANEL_STORAGE_VERSION = 15;
@@ -152,11 +171,9 @@ interface RightPanelStoreState {
     expectedUserActionRevision: number,
     activateExisting?: boolean,
   ) => boolean;
-  open: (
-    ref: ScopedThreadRef,
-    kind: Exclude<RightPanelKind, "file" | "terminal" | "pull-request" | "issue" | "side-chat">,
-  ) => void;
+  open: (ref: ScopedThreadRef, kind: Exclude<RightPanelKind, ParameterizedPanelKind>) => void;
   openSideChat: (ref: ScopedThreadRef, threadId: ThreadId) => void;
+  openPullsReview: (ref: ScopedThreadRef, target: DesktopPullsReviewTarget) => void;
   openDevice: (ref: ScopedThreadRef, target: DeviceTabTarget, automatic?: boolean) => void;
   renameDevice: (ref: ScopedThreadRef, surfaceId: string, title: string) => void;
   openBrowser: (ref: ScopedThreadRef, tabId: string | null) => void;
@@ -219,10 +236,7 @@ interface RightPanelStoreState {
   close: (ref: ScopedThreadRef) => void;
   setMaximized: (ref: ScopedThreadRef, maximized: boolean) => void;
   toggleVisibility: (ref: ScopedThreadRef) => void;
-  toggle: (
-    ref: ScopedThreadRef,
-    kind: Exclude<RightPanelKind, "file" | "terminal" | "pull-request" | "issue" | "side-chat">,
-  ) => void;
+  toggle: (ref: ScopedThreadRef, kind: Exclude<RightPanelKind, ParameterizedPanelKind>) => void;
   setThreadPanelOpen: (
     ref: ScopedThreadRef,
     presentation: ThreadPanelPresentation,
@@ -244,10 +258,7 @@ const DEFAULT_THREAD_PANEL_VISIBILITY: ThreadPanelVisibility = {
 };
 
 const singletonSurface = (
-  kind: Exclude<
-    RightPanelKind,
-    "file" | "preview" | "terminal" | "pull-request" | "issue" | "side-chat"
-  >,
+  kind: Exclude<RightPanelKind, ParameterizedPanelKind | "preview">,
 ): RightPanelSurface => {
   switch (kind) {
     case "diff":
@@ -296,6 +307,17 @@ const terminalSurface = (terminalId: string): RightPanelSurface => ({
 });
 
 export type PullRequestSurface = Extract<RightPanelSurface, { kind: "pull-request" }>;
+
+const isPullsReviewTarget = Schema.is(DesktopPullsReviewTargetSchema);
+
+const pullsReviewSurface = (
+  target: DesktopPullsReviewTarget,
+): Extract<RightPanelSurface, { kind: "pulls-review" }> => ({
+  id: `pulls-review:${target.repository}#${target.number}`,
+  kind: "pulls-review",
+  repository: target.repository,
+  number: target.number,
+});
 
 export function pullRequestSurfaceId(target: {
   environmentId?: string;
@@ -609,6 +631,9 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                         }),
                       ];
                     }
+                    if (surface.kind === "pulls-review") {
+                      return isPullsReviewTarget(surface) ? [pullsReviewSurface(surface)] : [];
+                    }
                     if (surface.kind === "issue") {
                       if (
                         typeof surface.projectId !== "string" ||
@@ -820,6 +845,12 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         set((state) =>
           userAction(state, scopedThreadKey(ref), (current) =>
             upsertSurface(current, { id: `side-chat:${threadId}`, kind: "side-chat", threadId }),
+          ),
+        ),
+      openPullsReview: (ref, target) =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) =>
+            upsertSurface(current, pullsReviewSurface(target)),
           ),
         ),
       renameDevice: (ref, surfaceId, title) =>

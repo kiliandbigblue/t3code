@@ -1,7 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
-import { DesktopSnapShotId } from "@t3tools/contracts";
+import { DESKTOP_PULLS_REVIEW_PARTITION, DesktopSnapShotId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -1480,6 +1480,41 @@ describe("DesktopWindow", () => {
           assert.deepEqual(webPreferences.additionalArguments, expected);
         }).pipe(Effect.provide(layer));
       }),
+  );
+
+  it.effect("attaches pulls.review guests as plain sandboxed pages and no unknown partition", () =>
+    Effect.gen(function* () {
+      const fakeWindow = makeFakeBrowserWindow();
+      const layer = layerTest({
+        window: fakeWindow.window,
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+        previewPasskeyBridgeEnabled: true,
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+
+        const willAttachWebview = fakeWindow.webContentsListeners.get("will-attach-webview");
+        if (!willAttachWebview) {
+          return yield* Effect.die("will-attach-webview listener was not registered");
+        }
+        for (const [partition, expectedPrevented] of [
+          [DESKTOP_PULLS_REVIEW_PARTITION, false],
+          ["persist:t3code-pulls-review-other", true],
+        ] as const) {
+          const preventDefault = vi.fn();
+          const webPreferences: Electron.WebPreferences = {};
+          willAttachWebview({ preventDefault }, webPreferences, { partition });
+          assert.equal(preventDefault.mock.calls.length, expectedPrevented ? 1 : 0, partition);
+          if (expectedPrevented) continue;
+          assert.equal(webPreferences.sandbox, true);
+          assert.equal(webPreferences.nodeIntegration, false);
+          assert.isUndefined(webPreferences.additionalArguments);
+        }
+      }).pipe(Effect.provide(layer));
+    }),
   );
 
   it.effect("opens safe off-origin renderer navigations in the system browser", () =>
