@@ -7089,6 +7089,7 @@
   "2202c977a2602b94": "Closed {closed} of {total} pull requests",
   "14a07a8f2b0df4dc": "{closed, plural, one {Closed {closed} pull request} other {Closed {closed} pull requests}}",
   "48e3a799c1225e8d": "Unable to update the thread pull request",
+  "64a565ab8ee7f5d6": "Could not add this comment to the composer",
   "646bc2959b67d31a": "pulls.review needs the T3 Code desktop app.",
   "2e6638b854810125": "pulls.review runs with Node.js. Install Node.js from nodejs.org, then retry.",
   "cad0a3001c13614f": "Port 7390 is already in use, probably by a pulls.review that is still running. Stop the process using port 7390, then retry.",

@@ -1,3 +1,5 @@
+import * as NodeURL from "node:url";
+
 import {
   DESKTOP_PULLS_REVIEW_PARTITION,
   DesktopPullsReviewFailureReasonSchema,
@@ -223,7 +225,11 @@ const make = Effect.gen(function* () {
         : start.pipe(Effect.map((next) => [next, next] as const)),
     );
     return yield* Deferred.await(current.ready).pipe(
-      Effect.as<DesktopPullsReviewOpenResult>({ ok: true, url: pullsReviewPageUrl(target) }),
+      Effect.as<DesktopPullsReviewOpenResult>({
+        ok: true,
+        url: pullsReviewPageUrl(target),
+        preloadUrl: NodeURL.pathToFileURL(environment.pullsReviewPreloadPath).href,
+      }),
       Effect.catch((failure) => Effect.succeed(failure)),
     );
   });

@@ -214,7 +214,13 @@ export function RightPanelSurfaceContent(props: {
     case "pull-requests":
       return <ThreadPullRequestsPanel threadRef={threadRef} />;
     case "pulls-review":
-      return <PullsReviewPanel key={surface.id} target={surface} />;
+      return (
+        <PullsReviewPanel
+          key={surface.id}
+          target={surface}
+          composerDraftTarget={props.composerDraftTarget}
+        />
+      );
     case "side-chat":
       // Not lazy: revealing a suspended tiptap editor tears down its view and crashes the composer.
       return (

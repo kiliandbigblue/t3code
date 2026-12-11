@@ -7049,6 +7049,7 @@
   "2202c977a2602b94": "{total} 件中 {closed} 件のプルリクエストをクローズしました",
   "14a07a8f2b0df4dc": "{closed, plural, other {{closed} 件のプルリクエストをクローズしました}}",
   "48e3a799c1225e8d": "スレッドのプルリクエストを更新できません",
+  "64a565ab8ee7f5d6": "このコメントをコンポーザーに追加できませんでした",
   "646bc2959b67d31a": "pulls.review needs the T3 Code desktop app.",
   "2e6638b854810125": "pulls.review runs with Node.js. Install Node.js from nodejs.org, then retry.",
   "cad0a3001c13614f": "Port 7390 is already in use, probably by a pulls.review that is still running. Stop the process using port 7390, then retry.",

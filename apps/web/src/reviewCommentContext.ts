@@ -42,7 +42,7 @@ export interface ReviewCommentContext {
   readonly pullRequest?: PullRequestContextMetadata | undefined;
 }
 
-interface DiffReviewLine {
+export interface DiffReviewLine {
   readonly change: "context" | "add" | "delete";
   readonly oldLineNumber: number | null;
   readonly newLineNumber: number | null;
@@ -488,29 +488,42 @@ export function buildDiffReviewComment(input: {
     startIndex: normalizedStartIndex,
     endIndex: normalizedEndIndex,
   });
-  const oldRange = getDiffRange(selectedLines, "oldLineNumber");
-  const newRange = getDiffRange(selectedLines, "newLineNumber");
-
   return {
-    id: input.id,
-    sectionId: input.sectionId,
-    sectionTitle: input.sectionTitle,
-    filePath: input.filePath,
+    ...diffReviewCommentFromLines({ ...input, lines: selectedLines }),
     startIndex: normalizedStartIndex,
     endIndex: normalizedEndIndex,
-    rangeLabel: formatDiffReviewRangeLabel(selectedLines),
-    text: input.text.trim(),
-    diff: [
-      `@@ -${oldRange.start},${oldRange.count} +${newRange.start},${newRange.count} @@`,
-      ...selectedLines.map((line) => `${getDiffChangeMarker(line.change)}${line.content}`),
-    ].join("\n"),
-    fenceLanguage: "diff",
     selection: {
       start: input.range.start,
       side: input.range.side ?? "additions",
       end: input.range.end,
       endSide: input.range.endSide ?? input.range.side ?? "additions",
     },
+  };
+}
+
+/** A comment on diff lines read from somewhere other than a parsed diff, such as a rendered page. */
+export function diffReviewCommentFromLines(input: {
+  id: string;
+  sectionId: string;
+  sectionTitle: string;
+  filePath: string;
+  lines: ReadonlyArray<DiffReviewLine>;
+  text: string;
+}): Omit<ReviewCommentContext, "startIndex" | "endIndex"> {
+  const oldRange = getDiffRange(input.lines, "oldLineNumber");
+  const newRange = getDiffRange(input.lines, "newLineNumber");
+  return {
+    id: input.id,
+    sectionId: input.sectionId,
+    sectionTitle: input.sectionTitle,
+    filePath: input.filePath,
+    rangeLabel: formatDiffReviewRangeLabel(input.lines),
+    text: input.text.trim(),
+    diff: [
+      `@@ -${oldRange.start},${oldRange.count} +${newRange.start},${newRange.count} @@`,
+      ...input.lines.map((line) => `${getDiffChangeMarker(line.change)}${line.content}`),
+    ].join("\n"),
+    fenceLanguage: "diff",
   };
 }
 

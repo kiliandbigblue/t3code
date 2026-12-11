@@ -1,18 +1,30 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import {
+  DESKTOP_PULLS_REVIEW_ADD_TO_AGENT_CHANNEL,
+  DESKTOP_PULLS_REVIEW_CONFIG_CHANNEL,
   DESKTOP_PULLS_REVIEW_PARTITION,
+  DesktopPullsReviewAgentCommentSchema,
+  type DesktopPullsReviewConfig,
   type DesktopPullsReviewFailure,
   type DesktopPullsReviewOpenResult,
   type DesktopPullsReviewTarget,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import { Atom } from "effect/reactivity";
-import { T } from "gt-react";
+import * as Schema from "effect/Schema";
+import { msg, T, useGT } from "gt-react";
+
+import { type ComposerThreadTarget, useComposerDraftStore } from "~/composerDraftStore";
+import { m } from "~/i18n/messages";
+import { randomUUID } from "~/lib/utils";
+
+import { toastManager } from "../ui/toast";
 
 import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
 import { RefreshIcon } from "../ui/refresh-icon";
 import { Spinner } from "../ui/spinner";
+import { pullsReviewAgentComment } from "./pullsReview.logic";
 
 type PanelFailure = Pick<DesktopPullsReviewFailure, "details"> & {
   reason: DesktopPullsReviewFailure["reason"] | "desktop-only";
@@ -103,10 +115,60 @@ function PullsReviewFailureState({
   );
 }
 
-export function PullsReviewPanel({ target }: { target: DesktopPullsReviewTarget }) {
-  const atom = pullsReviewPageAtom({ repository: target.repository, number: target.number });
+const decodeAgentComment = Schema.decodeUnknownOption(DesktopPullsReviewAgentCommentSchema);
+
+type GuestWebview = HTMLWebViewElement & { send: (channel: string, ...args: unknown[]) => void };
+type GuestMessage = Event & { readonly channel?: string; readonly args?: unknown[] };
+
+export function PullsReviewPanel({
+  target,
+  composerDraftTarget,
+}: {
+  target: DesktopPullsReviewTarget;
+  composerDraftTarget: ComposerThreadTarget;
+}) {
+  const { repository, number } = target;
+  const atom = pullsReviewPageAtom({ repository, number });
   const result = useAtomValue(atom);
   const retry = useAtomRefresh(atom);
+  const gt = useGT();
+  const addToAgentLabel = gt("Add to agent");
+
+  // The guest preload adds the button once it has the label, and sends back each comment.
+  const connectGuest = (element: HTMLWebViewElement | null) => {
+    if (element === null) return;
+    const webview = element as GuestWebview;
+    const configure = () => {
+      const config: DesktopPullsReviewConfig = { addToAgentLabel };
+      webview.send(DESKTOP_PULLS_REVIEW_CONFIG_CHANNEL, config);
+    };
+    const receive = (event: GuestMessage) => {
+      if (event.channel !== DESKTOP_PULLS_REVIEW_ADD_TO_AGENT_CHANNEL) return;
+      const comment = decodeAgentComment(event.args?.[0]);
+      // The guest has already closed its box, so the comment's text is gone unless we say so.
+      if (comment._tag === "None") {
+        toastManager.add({
+          type: "error",
+          title: m(msg("Could not add this comment to the composer")),
+        });
+        return;
+      }
+      useComposerDraftStore
+        .getState()
+        .addReviewComment(
+          composerDraftTarget,
+          pullsReviewAgentComment({ repository, number }, comment.value, randomUUID()),
+          { insertAtCaret: false },
+        );
+      toastManager.add({ type: "success", title: m(msg("Added to the composer")) });
+    };
+    webview.addEventListener("dom-ready", configure);
+    webview.addEventListener("ipc-message", receive);
+    return () => {
+      webview.removeEventListener("dom-ready", configure);
+      webview.removeEventListener("ipc-message", receive);
+    };
+  };
 
   if (result.waiting || result._tag === "Initial") {
     return (
@@ -131,7 +193,9 @@ export function PullsReviewPanel({ target }: { target: DesktopPullsReviewTarget 
   }
   return (
     <webview
+      ref={connectGuest}
       src={result.value.url}
+      preload={result.value.preloadUrl}
       partition={DESKTOP_PULLS_REVIEW_PARTITION}
       // Electron needs allowpopups at attachment. React drops boolean values for unknown attributes.
       {...({ allowpopups: "true" } as unknown as { readonly allowpopups?: boolean })}
