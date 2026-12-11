@@ -7052,6 +7052,7 @@
   "2202c977a2602b94": "풀 리퀘스트 {total}개 중 {closed}개 닫음",
   "14a07a8f2b0df4dc": "{closed, plural, other {풀 리퀘스트 {closed}개 닫음}}",
   "48e3a799c1225e8d": "스레드 풀 리퀘스트를 업데이트할 수 없습니다",
+  "64a565ab8ee7f5d6": "이 댓글을 작성기에 추가할 수 없습니다",
   "646bc2959b67d31a": "pulls.review needs the T3 Code desktop app.",
   "2e6638b854810125": "pulls.review runs with Node.js. Install Node.js from nodejs.org, then retry.",
   "cad0a3001c13614f": "Port 7390 is already in use, probably by a pulls.review that is still running. Stop the process using port 7390, then retry.",

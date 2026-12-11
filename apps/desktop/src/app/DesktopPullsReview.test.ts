@@ -149,6 +149,7 @@ describe("DesktopPullsReview", () => {
         const expected = {
           ok: true,
           url: "http://localhost:7390/gh/antfu/pulls.review/12",
+          preloadUrl: "file:///repo/apps/desktop/src/pulls-review-preload.cjs",
         } as const;
         assert.deepEqual(yield* Fiber.join(first), expected);
         assert.deepEqual(yield* Fiber.join(second), expected);

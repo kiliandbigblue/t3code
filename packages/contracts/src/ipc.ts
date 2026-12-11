@@ -379,10 +379,41 @@ export const DesktopPullsReviewFailureSchema = Schema.Struct({
 export type DesktopPullsReviewFailure = typeof DesktopPullsReviewFailureSchema.Type;
 
 export const DesktopPullsReviewOpenResultSchema = Schema.Union([
-  Schema.Struct({ ok: Schema.Literal(true), url: Schema.String }),
+  Schema.Struct({
+    ok: Schema.Literal(true),
+    url: Schema.String,
+    /** The guest preload that adds "Add to agent" to pulls.review's line comment box. */
+    preloadUrl: Schema.String,
+  }),
   DesktopPullsReviewFailureSchema,
 ]);
 export type DesktopPullsReviewOpenResult = typeof DesktopPullsReviewOpenResultSchema.Type;
+
+/** Host to guest, on every page load: the button label, in the app's language. */
+export const DESKTOP_PULLS_REVIEW_CONFIG_CHANNEL = "pulls-review:config";
+/** Guest to host (the webview's `ipc-message`): a line comment to put in the composer. */
+export const DESKTOP_PULLS_REVIEW_ADD_TO_AGENT_CHANNEL = "pulls-review:add-to-agent";
+
+export const DesktopPullsReviewConfigSchema = Schema.Struct({ addToAgentLabel: Schema.String });
+export type DesktopPullsReviewConfig = typeof DesktopPullsReviewConfigSchema.Type;
+
+export const DesktopPullsReviewDiffLineSchema = Schema.Struct({
+  change: Schema.Literals(["add", "delete", "context"]),
+  oldLineNumber: Schema.NullOr(Schema.Int),
+  newLineNumber: Schema.NullOr(Schema.Int),
+  content: Schema.String,
+});
+
+export const DesktopPullsReviewAgentCommentSchema = Schema.Struct({
+  path: Schema.String,
+  side: Schema.Literals(["additions", "deletions"]),
+  /** The anchor line on `side`, from pulls.review's draft. */
+  line: Schema.Int,
+  /** The commented lines read from the rendered diff; empty when they were not on screen. */
+  lines: Schema.Array(DesktopPullsReviewDiffLineSchema),
+  body: Schema.String,
+});
+export type DesktopPullsReviewAgentComment = typeof DesktopPullsReviewAgentCommentSchema.Type;
 
 export interface DesktopUpdateActionResult {
   accepted: boolean;
