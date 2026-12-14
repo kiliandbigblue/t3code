@@ -173,6 +173,17 @@ export const KiroIcon: Icon = (props) => (
   </svg>
 );
 
+export const NeovimIcon: Icon = (props) => (
+  <svg {...props} viewBox="0 0 24 24">
+    <path
+      fill="#4A8F3C"
+      d="M2.214 4.954v13.615L7.655 24V10.314L3.312 3.845 2.214 4.954zm4.999 17.98l-4.557-4.548V5.136l.59-.596 3.967 5.908v12.485z"
+    />
+    <path fill="#57A143" d="M21.786 18.477l-.862.937-4.24-6.376V0l5.068 5.092.034 13.385z" />
+    <path fill="#5FB34D" d="M7.431.001l12.998 19.835-3.637 3.637L3.787 3.683 7.43 0z" />
+  </svg>
+);
+
 export const VisualStudioCode: Icon = (props) => {
   const id = useId();
   const maskId = `${id}-vscode-a`;

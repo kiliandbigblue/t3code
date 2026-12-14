@@ -43,6 +43,7 @@ import {
   FinderIcon,
   Icon,
   KiroIcon,
+  NeovimIcon,
   TraeIcon,
   VisualStudioCode,
   VisualStudioCodeInsiders,
@@ -188,6 +189,11 @@ const resolveOpenInOptions = (
     {
       Icon: WebStormIcon,
       value: "webstorm",
+      kind: "brand",
+    },
+    {
+      Icon: NeovimIcon,
+      value: "nvim",
       kind: "brand",
     },
     {

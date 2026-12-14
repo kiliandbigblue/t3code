@@ -110,7 +110,7 @@ it.effect.skipIf(windowsHost)("opens home-relative targets using the server home
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const bin = yield* fs.makeTempDirectoryScoped({ prefix: "t3-app-open-" });
-    for (const name of ["open", "code", "idea"]) {
+    for (const name of ["open", "code", "idea", "tmux"]) {
       yield* fs.writeFileString(path.join(bin, name), "#!/bin/sh\n");
       yield* fs.chmod(path.join(bin, name), 0o755);
     }
@@ -126,6 +126,8 @@ it.effect.skipIf(windowsHost)("opens home-relative targets using the server home
         cwd: "~/notes/todo.md:3",
         projectRoot: "~/notes",
       });
+      yield* launcher.launchEditor({ editor: "nvim", cwd: "~/notes/todo.md:3" });
+      yield* launcher.launchEditor({ editor: "nvim", cwd: "~/notes", projectRoot: "~/repo" });
     }).pipe(
       Effect.provide(
         layerTest({
@@ -144,6 +146,16 @@ it.effect.skipIf(windowsHost)("opens home-relative targets using the server home
         ["/tmp/a:12"],
         ["--goto", "/Users/server/notes/todo.md:3"],
         ["/Users/server/notes", "--line", "3", "/Users/server/notes/todo.md"],
+        [
+          "new-window",
+          "-c",
+          "/Users/server/notes",
+          "nvim",
+          "+3",
+          "--",
+          "/Users/server/notes/todo.md",
+        ],
+        ["new-window", "-c", "/Users/server/repo", "nvim", "--", "/Users/server/notes"],
       ],
     );
   }).pipe(Effect.provide(NodeServices.layer)),
