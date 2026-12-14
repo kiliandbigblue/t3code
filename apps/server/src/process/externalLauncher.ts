@@ -189,6 +189,17 @@ function resolveCommandEditorArgs(
           path,
         ],
       });
+    case "tmux-nvim":
+      // From outside tmux, new-window targets the most recently used session.
+      return [
+        "new-window",
+        ...(projectRoot === undefined ? [] : ["-c", projectRoot]),
+        "nvim",
+        ...Option.match(parsedTarget, {
+          onNone: () => ["--", target],
+          onSome: ({ path, line }) => [`+${line}`, "--", path],
+        }),
+      ];
   }
 }
 
@@ -568,7 +579,7 @@ const resolveEditorLaunch = Effect.fn("resolveEditorLaunch")(function* (
     }
     const { command, baseArgs } = resolved.value;
     const isDirectory =
-      editorDef.launchStyle === "goto" &&
+      (editorDef.launchStyle === "goto" || editorDef.launchStyle === "tmux-nvim") &&
       (yield* (yield* FileSystem.FileSystem).stat(target).pipe(
         Effect.map((info) => info.type === "Directory"),
         Effect.orElseSucceed(() => false),
@@ -579,7 +590,15 @@ const resolveEditorLaunch = Effect.fn("resolveEditorLaunch")(function* (
       command,
       args: [
         ...baseArgs,
-        ...resolveCommandEditorArgs(editorDef, target, isDirectory, input.projectRoot, position),
+        ...resolveCommandEditorArgs(
+          editorDef,
+          target,
+          isDirectory,
+          editorDef.launchStyle === "tmux-nvim"
+            ? (input.projectRoot ?? (isDirectory ? target : (yield* Path.Path).dirname(target)))
+            : input.projectRoot,
+          position,
+        ),
       ],
     };
   }
