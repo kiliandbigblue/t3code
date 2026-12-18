@@ -51,6 +51,8 @@ interface EditorLaunch {
   readonly command: string;
   readonly args: ReadonlyArray<string>;
   readonly detached?: boolean;
+  /** For CLIs that exit once done, so their failure reaches the user instead of vanishing. */
+  readonly waitForExit?: boolean;
 }
 
 interface ProcessLaunch {
@@ -141,6 +143,7 @@ function resolveCommandEditorArgs(
   editor: (typeof EDITORS)[number],
   target: string,
   isDirectory: boolean,
+  parentDirectory: string,
   projectRoot: string | undefined,
   position: LaunchEditorInput["position"],
 ): ReadonlyArray<string> {
@@ -189,11 +192,15 @@ function resolveCommandEditorArgs(
           path,
         ],
       });
-    case "tmux-nvim":
-      // From outside tmux, new-window targets the most recently used session.
+    case "rex-shell":
+      return ["window", "new", "-c", projectRoot ?? (isDirectory ? target : parentDirectory)];
+    case "rex-nvim":
       return [
-        "new-window",
-        ...(projectRoot === undefined ? [] : ["-c", projectRoot]),
+        "window",
+        "new",
+        "-c",
+        projectRoot ?? (isDirectory ? target : parentDirectory),
+        "--",
         "nvim",
         ...Option.match(parsedTarget, {
           onNone: () => ["--", target],
@@ -578,8 +585,9 @@ const resolveEditorLaunch = Effect.fn("resolveEditorLaunch")(function* (
       });
     }
     const { command, baseArgs } = resolved.value;
+    const isRex = editorDef.launchStyle === "rex-nvim" || editorDef.launchStyle === "rex-shell";
     const isDirectory =
-      (editorDef.launchStyle === "goto" || editorDef.launchStyle === "tmux-nvim") &&
+      (editorDef.launchStyle === "goto" || isRex) &&
       (yield* (yield* FileSystem.FileSystem).stat(target).pipe(
         Effect.map((info) => info.type === "Directory"),
         Effect.orElseSucceed(() => false),
@@ -594,12 +602,12 @@ const resolveEditorLaunch = Effect.fn("resolveEditorLaunch")(function* (
           editorDef,
           target,
           isDirectory,
-          editorDef.launchStyle === "tmux-nvim"
-            ? (input.projectRoot ?? (isDirectory ? target : (yield* Path.Path).dirname(target)))
-            : input.projectRoot,
+          (yield* Path.Path).dirname(target),
+          input.projectRoot,
           position,
         ),
       ],
+      waitForExit: isRex,
     };
   }
 
@@ -895,9 +903,10 @@ const readGraphicalSessionEnv = Effect.fn("externalLauncher.readGraphicalSession
   Effect.orElseSucceed((): NodeJS.ProcessEnv => ({})),
 );
 
-const launchAndUnref = Effect.fn("externalLauncher.launchAndUnref")(function* (
+const launchProcess = Effect.fn("externalLauncher.launchProcess")(function* (
   launch: ProcessLaunch,
   onError: (cause: unknown) => ExternalLauncherError,
+  waitForExit = false,
 ): Effect.fn.Return<void, ExternalLauncherError, ChildProcessSpawner.ChildProcessSpawner> {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   // Inherited ELECTRON_RUN_AS_NODE would make Electron apps opened by this launcher run as Node and exit.
@@ -909,7 +918,17 @@ const launchAndUnref = Effect.fn("externalLauncher.launchAndUnref")(function* (
   });
 
   yield* spawner.spawn(command).pipe(
-    Effect.flatMap((handle) => handle.unref),
+    Effect.flatMap((handle) =>
+      waitForExit
+        ? Effect.all([handle.stderr.pipe(Stream.decodeText(), Stream.mkString), handle.exitCode], {
+            concurrency: "unbounded",
+          }).pipe(
+            Effect.flatMap(([stderr, exitCode]) =>
+              exitCode === 0 ? Effect.void : Effect.fail(stderr.trim() || `exit code ${exitCode}`),
+            ),
+          )
+        : handle.unref,
+    ),
     Effect.asVoid,
     Effect.scoped,
     Effect.mapError(onError),
@@ -920,7 +939,7 @@ const launchBrowser = Effect.fn("externalLauncher.launchBrowser")(function* (
   target: string,
 ): Effect.fn.Return<void, ExternalLauncherError, ChildProcessSpawner.ChildProcessSpawner> {
   const launch = yield* resolveBrowserLaunch(target);
-  return yield* launchAndUnref(
+  return yield* launchProcess(
     launch,
     (cause) =>
       new ExternalLauncherBrowserSpawnError({
@@ -951,17 +970,17 @@ const launchEditorProcess = Effect.fn("externalLauncher.launchEditorProcess")(fu
   if (spawnCommand.shell && launch.args.some((arg) => WINDOWS_SHIM_UNSAFE_ARG_PATTERN.test(arg))) {
     return yield* new ExternalLauncherUnsupportedTargetError({ editor: launch.editor });
   }
-  yield* launchAndUnref(
+  yield* launchProcess(
     {
       command: spawnCommand.command,
       args: spawnCommand.args,
       options: {
-        detached: launch.detached ?? true,
+        detached: launch.detached ?? launch.waitForExit !== true,
         shell: spawnCommand.shell,
         env: yield* readGraphicalSessionEnv(),
         stdin: "ignore",
         stdout: "ignore",
-        stderr: "ignore",
+        stderr: launch.waitForExit === true ? "pipe" : "ignore",
       },
     },
     (cause) =>
@@ -972,6 +991,7 @@ const launchEditorProcess = Effect.fn("externalLauncher.launchEditorProcess")(fu
         args: spawnCommand.args,
         cause,
       }),
+    launch.waitForExit,
   );
 });
 

@@ -110,3 +110,15 @@ it.each([
     });
   },
 );
+
+it("opens files in a file editor when the stored choice is Rex, keeping that choice", async () => {
+  state.allowed.add(secondary);
+  state.getPreference.mockReturnValue("rex");
+  const open = useOpenInPreferredEditor(secondary, ["rex", "vscode"]);
+  expect(await open("/work/readme.md:5")).toMatchObject({ _tag: "Success", value: "vscode" });
+  expect(state.run).toHaveBeenCalledExactlyOnceWith({
+    environmentId: secondary,
+    input: { cwd: "/work/readme.md:5", editor: "vscode" },
+  });
+  expect(state.setPreference).not.toHaveBeenCalled();
+});

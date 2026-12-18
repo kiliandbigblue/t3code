@@ -30,6 +30,7 @@ interface MockSpawnResult {
   readonly spawnError?: PlatformError.PlatformError;
   readonly exitCode?: number;
   readonly stdout?: string;
+  readonly stderr?: string;
   readonly stall?: boolean;
 }
 
@@ -50,7 +51,10 @@ function makeMockDetachedHandle(input: MockSpawnResult & { readonly onUnref?: ()
       input.stdout === undefined
         ? Stream.empty
         : Stream.make(new TextEncoder().encode(input.stdout)),
-    stderr: Stream.empty,
+    stderr:
+      input.stderr === undefined
+        ? Stream.empty
+        : Stream.make(new TextEncoder().encode(input.stderr)),
     all: Stream.empty,
     getInputFd: () => Sink.drain,
     getOutputFd: () => Stream.empty,
@@ -110,7 +114,7 @@ it.effect.skipIf(windowsHost)("opens home-relative targets using the server home
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const bin = yield* fs.makeTempDirectoryScoped({ prefix: "t3-app-open-" });
-    for (const name of ["open", "code", "idea", "tmux"]) {
+    for (const name of ["open", "code", "idea", "rex"]) {
       yield* fs.writeFileString(path.join(bin, name), "#!/bin/sh\n");
       yield* fs.chmod(path.join(bin, name), 0o755);
     }
@@ -128,6 +132,8 @@ it.effect.skipIf(windowsHost)("opens home-relative targets using the server home
       });
       yield* launcher.launchEditor({ editor: "nvim", cwd: "~/notes/todo.md:3" });
       yield* launcher.launchEditor({ editor: "nvim", cwd: "~/notes", projectRoot: "~/repo" });
+      yield* launcher.launchEditor({ editor: "rex", cwd: "~/notes/todo.md" });
+      yield* launcher.launchEditor({ editor: "rex", cwd: "~/notes", projectRoot: "~/repo" });
     }).pipe(
       Effect.provide(
         layerTest({
@@ -147,18 +153,55 @@ it.effect.skipIf(windowsHost)("opens home-relative targets using the server home
         ["--goto", "/Users/server/notes/todo.md:3"],
         ["/Users/server/notes", "--line", "3", "/Users/server/notes/todo.md"],
         [
-          "new-window",
+          "window",
+          "new",
           "-c",
           "/Users/server/notes",
+          "--",
           "nvim",
           "+3",
           "--",
           "/Users/server/notes/todo.md",
         ],
-        ["new-window", "-c", "/Users/server/repo", "nvim", "--", "/Users/server/notes"],
+        ["window", "new", "-c", "/Users/server/repo", "--", "nvim", "--", "/Users/server/notes"],
+        ["window", "new", "-c", "/Users/server/notes"],
+        ["window", "new", "-c", "/Users/server/repo"],
       ],
     );
+    assert.deepEqual(
+      spawned.map((command) => command.options.detached),
+      [true, true, true, true, true, false, false, false, false],
+    );
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect.skipIf(windowsHost)("reports a Rex window that Rex refused to open", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const bin = yield* fs.makeTempDirectoryScoped({ prefix: "t3-rex-" });
+    yield* fs.writeFileString(path.join(bin, "rex"), "#!/bin/sh\n");
+    yield* fs.chmod(path.join(bin, "rex"), 0o755);
+    const exit = yield* Effect.gen(function* () {
+      const launcher = yield* ExternalLauncher.ExternalLauncher;
+      return yield* launcher.launchEditor({ editor: "rex", cwd: "/work" }).pipe(Effect.exit);
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          platform: "darwin",
+          env: { PATH: bin },
+          spawnResult: () => ({
+            exitCode: 1,
+            stderr: "Error: session target default is ambiguous\n",
+          }),
+        }),
+      ),
+    );
+    assert.ok(Exit.isFailure(exit));
+    const error = Cause.squash(exit.cause);
+    assert.instanceOf(error, ExternalLauncher.ExternalLauncherEditorSpawnError);
+    assert.equal(error.cause, "Error: session target default is ambiguous");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 it.effect.skipIf(windowsHost)(

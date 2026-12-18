@@ -5,7 +5,8 @@ export const EditorLaunchStyle = Schema.Literals([
   "direct-path",
   "goto",
   "line-column",
-  "tmux-nvim",
+  "rex-nvim",
+  "rex-shell",
 ]);
 export type EditorLaunchStyle = typeof EditorLaunchStyle.Type;
 
@@ -150,13 +151,17 @@ export const EDITORS = [
     launchStyle: "line-column",
     jetbrainsProductCode: "WS",
   },
-  // Opens a new window in the most recently used tmux session and runs nvim there.
-  { id: "nvim", label: "Neovim", commands: ["tmux"], launchStyle: "tmux-nvim" },
+  // Both open a new Rex window in the session Rex picks; nvim runs Neovim in it.
+  { id: "nvim", label: "Neovim", commands: ["rex"], launchStyle: "rex-nvim" },
+  { id: "rex", label: "Rex", commands: ["rex"], launchStyle: "rex-shell" },
   { id: "file-manager", label: "File Manager", commands: null, launchStyle: "direct-path" },
 ] as const satisfies ReadonlyArray<EditorDefinition>;
 
 export const EditorId = Schema.Literals(EDITORS.map((e) => e.id));
 export type EditorId = typeof EditorId.Type;
+
+/** Rex opens a shell in the folder and drops the file, so it never handles file links. */
+export const editorOpensFiles = (id: EditorId): boolean => id !== "rex";
 
 export const FileManagerRevealKind = Schema.Literals(["finder", "file-explorer", "files"]);
 export type FileManagerRevealKind = typeof FileManagerRevealKind.Type;
