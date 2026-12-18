@@ -151,7 +151,7 @@ export const EDITORS = [
     launchStyle: "line-column",
     jetbrainsProductCode: "WS",
   },
-  // Both open a new Rex window in the session Rex picks; nvim runs Neovim in it.
+  // Both open a window in the project's Rex session; nvim runs Neovim in it.
   { id: "nvim", label: "Neovim", commands: ["rex"], launchStyle: "rex-nvim" },
   { id: "rex", label: "Rex", commands: ["rex"], launchStyle: "rex-shell" },
   { id: "file-manager", label: "File Manager", commands: null, launchStyle: "direct-path" },

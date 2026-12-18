@@ -114,7 +114,7 @@ it.effect.skipIf(windowsHost)("opens home-relative targets using the server home
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const bin = yield* fs.makeTempDirectoryScoped({ prefix: "t3-app-open-" });
-    for (const name of ["open", "code", "idea", "rex"]) {
+    for (const name of ["open", "code", "idea"]) {
       yield* fs.writeFileString(path.join(bin, name), "#!/bin/sh\n");
       yield* fs.chmod(path.join(bin, name), 0o755);
     }
@@ -130,10 +130,6 @@ it.effect.skipIf(windowsHost)("opens home-relative targets using the server home
         cwd: "~/notes/todo.md:3",
         projectRoot: "~/notes",
       });
-      yield* launcher.launchEditor({ editor: "nvim", cwd: "~/notes/todo.md:3" });
-      yield* launcher.launchEditor({ editor: "nvim", cwd: "~/notes", projectRoot: "~/repo" });
-      yield* launcher.launchEditor({ editor: "rex", cwd: "~/notes/todo.md" });
-      yield* launcher.launchEditor({ editor: "rex", cwd: "~/notes", projectRoot: "~/repo" });
     }).pipe(
       Effect.provide(
         layerTest({
@@ -152,57 +148,122 @@ it.effect.skipIf(windowsHost)("opens home-relative targets using the server home
         ["/tmp/a:12"],
         ["--goto", "/Users/server/notes/todo.md:3"],
         ["/Users/server/notes", "--line", "3", "/Users/server/notes/todo.md"],
-        [
-          "window",
-          "new",
-          "-c",
-          "/Users/server/notes",
-          "--",
-          "nvim",
-          "+3",
-          "--",
-          "/Users/server/notes/todo.md",
-        ],
-        ["window", "new", "-c", "/Users/server/repo", "--", "nvim", "--", "/Users/server/notes"],
-        ["window", "new", "-c", "/Users/server/notes"],
-        ["window", "new", "-c", "/Users/server/repo"],
       ],
-    );
-    assert.deepEqual(
-      spawned.map((command) => command.options.detached),
-      [true, true, true, true, true, false, false, false, false],
     );
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.effect.skipIf(windowsHost)("reports a Rex window that Rex refused to open", () =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const bin = yield* fs.makeTempDirectoryScoped({ prefix: "t3-rex-" });
-    yield* fs.writeFileString(path.join(bin, "rex"), "#!/bin/sh\n");
-    yield* fs.chmod(path.join(bin, "rex"), 0o755);
-    const exit = yield* Effect.gen(function* () {
-      const launcher = yield* ExternalLauncher.ExternalLauncher;
-      return yield* launcher.launchEditor({ editor: "rex", cwd: "/work" }).pipe(Effect.exit);
-    }).pipe(
-      Effect.provide(
-        layerTest({
-          platform: "darwin",
-          env: { PATH: bin },
-          spawnResult: () => ({
-            exitCode: 1,
-            stderr: "Error: session target default is ambiguous\n",
+const REX_SESSIONS = JSON.stringify({
+  sessions: [
+    { session_id: "session:other", label: "api-scripts" },
+    { session_id: "session:t3code", label: "t3code" },
+  ],
+});
+const GIT_COMMON_DIR = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+
+const REX_CASES = [
+  {
+    name: "adds Neovim to the existing session of a worktree's repository",
+    input: { editor: "nvim", cwd: "~/notes/todo.md:3", projectRoot: "~/.t3/worktrees/t3code/wt" },
+    gitCommonDir: "/Users/server/projects/t3code/.git",
+    results: {},
+    spawned: [
+      ["git", "-C", "/Users/server/.t3/worktrees/t3code/wt", ...GIT_COMMON_DIR],
+      ["rex", "session", "ls", "--json"],
+      [
+        "rex",
+        "window",
+        "new",
+        "-s",
+        "session:t3code",
+        "-c",
+        "/Users/server/.t3/worktrees/t3code/wt",
+        "--",
+        "nvim",
+        "+3",
+        "--",
+        "/Users/server/notes/todo.md",
+      ],
+      ["rex", "do", "session.select", "session_id=session:t3code"],
+    ],
+    failure: undefined,
+  },
+  {
+    name: "creates the session for a folder outside git, even when the app cannot switch",
+    input: { editor: "rex", cwd: "~/notes", projectRoot: "~/notes" },
+    gitCommonDir: undefined,
+    results: {
+      new: { exitCode: 0, stdout: '{"session_id":"session:notes"}' },
+      do: { exitCode: 1, stderr: "Error: several clients are connected" },
+    },
+    spawned: [
+      ["git", "-C", "/Users/server/notes", ...GIT_COMMON_DIR],
+      ["rex", "session", "ls", "--json"],
+      ["rex", "new", "notes", "-c", "/Users/server/notes", "--json"],
+      ["rex", "do", "session.select", "session_id=session:notes"],
+    ],
+    failure: undefined,
+  },
+  {
+    name: "reports a window Rex refused to open",
+    input: { editor: "rex", cwd: "~/projects/t3code", projectRoot: "~/projects/t3code" },
+    gitCommonDir: "/Users/server/projects/t3code/.git",
+    results: { window: { exitCode: 1, stderr: "Error: server unavailable\n" } },
+    spawned: [
+      ["git", "-C", "/Users/server/projects/t3code", ...GIT_COMMON_DIR],
+      ["rex", "session", "ls", "--json"],
+      ["rex", "window", "new", "-s", "session:t3code", "-c", "/Users/server/projects/t3code"],
+    ],
+    failure: "Error: server unavailable",
+  },
+] as const;
+
+for (const { name, input, gitCommonDir, results, spawned, failure } of REX_CASES) {
+  it.effect.skipIf(windowsHost)(name, () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const bin = yield* fs.makeTempDirectoryScoped({ prefix: "t3-rex-" });
+      yield* fs.writeFileString(path.join(bin, "rex"), "#!/bin/sh\n");
+      yield* fs.chmod(path.join(bin, "rex"), 0o755);
+      const commands: Array<ReadonlyArray<unknown>> = [];
+      const exit = yield* Effect.gen(function* () {
+        const launcher = yield* ExternalLauncher.ExternalLauncher;
+        return yield* launcher.launchEditor(input).pipe(Effect.exit);
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            platform: "darwin",
+            env: { PATH: bin },
+            onSpawn: (command) => commands.push([path.basename(command.command), ...command.args]),
+            spawnResult: (command): MockSpawnResult | undefined => {
+              if (command.command === "git") {
+                return gitCommonDir === undefined
+                  ? { exitCode: 128 }
+                  : { exitCode: 0, stdout: `${gitCommonDir}\n` };
+              }
+              if (command.args[0] === "session") return { exitCode: 0, stdout: REX_SESSIONS };
+              const subcommand = command.args[0];
+              return typeof subcommand === "string"
+                ? (results as Record<string, MockSpawnResult>)[subcommand]
+                : undefined;
+            },
           }),
-        }),
-      ),
-    );
-    assert.ok(Exit.isFailure(exit));
-    const error = Cause.squash(exit.cause);
-    assert.instanceOf(error, ExternalLauncher.ExternalLauncherEditorSpawnError);
-    assert.equal(error.cause, "Error: session target default is ambiguous");
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-);
+        ),
+        Effect.provideService(HostProcess.HomeDirectory, "/Users/server"),
+      );
+      assert.deepEqual<unknown>(commands, spawned);
+      if (failure === undefined) {
+        assert.ok(Exit.isSuccess(exit));
+        return;
+      }
+      assert.ok(Exit.isFailure(exit));
+      const error = Cause.squash(exit.cause);
+      assert.instanceOf(error, ExternalLauncher.ExternalLauncherEditorSpawnError);
+      assert.equal(error.cause, failure);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+}
 
 it.effect.skipIf(windowsHost)(
   "launched browsers and editors do not inherit ELECTRON_RUN_AS_NODE",
