@@ -16,6 +16,19 @@ import { openRemoteEditorUrl, useRemoteCapableEditors, useRemoteOpenState } from
 import { registerCommands } from "../../shortcuts/dispatcher";
 import { shellEnvironment } from "../../state/shell";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { toastManager } from "../ui/toast";
+
+export function showOpenInEditorFailed(editor: EditorId, path: string) {
+  toastManager.add({
+    type: "error",
+    title: m(
+      msg("Could not open in {editor}", {
+        editor: editorLabelForPlatform(editor, navigator.platform),
+      }),
+    ),
+    description: path,
+  });
+}
 
 /** Marks an OpenInPicker's primary button as the target of `editor.openFavorite`. */
 export const OPEN_FAVORITE_EDITOR_ATTRIBUTE = "data-open-favorite-editor";
@@ -97,6 +110,7 @@ export function useOpenFavoriteEditorShortcut({
         },
       }).then((result) => {
         if (result._tag === "Success") announce(m(msg("Opened in {editor}", { editor: label })));
+        else showOpenInEditorFailed(preferredEditor, openInCwd);
       });
     };
     window.addEventListener("keydown", handler);

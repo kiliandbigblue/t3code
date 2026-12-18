@@ -34,6 +34,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { makeStaleWhileRevalidate } from "../environment/staleWhileRevalidate.ts";
+import { openRexWindow } from "./rexWindow.ts";
 import { WindowsVerbatimSpawn } from "./windowsVerbatimSpawn.ts";
 export {
   ExternalLauncherError,
@@ -51,8 +52,8 @@ interface EditorLaunch {
   readonly command: string;
   readonly args: ReadonlyArray<string>;
   readonly detached?: boolean;
-  /** For CLIs that exit once done, so their failure reaches the user instead of vanishing. */
-  readonly waitForExit?: boolean;
+  /** Set for Rex launchers: args are the program to run in a new Rex window started here. */
+  readonly rexWindowCwd?: string;
 }
 
 interface ProcessLaunch {
@@ -143,7 +144,6 @@ function resolveCommandEditorArgs(
   editor: (typeof EDITORS)[number],
   target: string,
   isDirectory: boolean,
-  parentDirectory: string,
   projectRoot: string | undefined,
   position: LaunchEditorInput["position"],
 ): ReadonlyArray<string> {
@@ -193,14 +193,9 @@ function resolveCommandEditorArgs(
         ],
       });
     case "rex-shell":
-      return ["window", "new", "-c", projectRoot ?? (isDirectory ? target : parentDirectory)];
+      return [];
     case "rex-nvim":
       return [
-        "window",
-        "new",
-        "-c",
-        projectRoot ?? (isDirectory ? target : parentDirectory),
-        "--",
         "nvim",
         ...Option.match(parsedTarget, {
           onNone: () => ["--", target],
@@ -598,16 +593,14 @@ const resolveEditorLaunch = Effect.fn("resolveEditorLaunch")(function* (
       command,
       args: [
         ...baseArgs,
-        ...resolveCommandEditorArgs(
-          editorDef,
-          target,
-          isDirectory,
-          (yield* Path.Path).dirname(target),
-          input.projectRoot,
-          position,
-        ),
+        ...resolveCommandEditorArgs(editorDef, target, isDirectory, input.projectRoot, position),
       ],
-      waitForExit: isRex,
+      ...(isRex
+        ? {
+            rexWindowCwd:
+              input.projectRoot ?? (isDirectory ? target : (yield* Path.Path).dirname(target)),
+          }
+        : {}),
     };
   }
 
@@ -850,6 +843,20 @@ const launchEditor = Effect.fn("externalLauncher.launchEditor")(function* (
       return yield* revealWindowsItem(launch.target);
     }
   }
+  if (launch.rexWindowCwd !== undefined) {
+    return yield* openRexWindow(launch.command, launch.rexWindowCwd, launch.args).pipe(
+      Effect.mapError(
+        (cause) =>
+          new ExternalLauncherEditorSpawnError({
+            editor: launch.editor,
+            target: launch.target,
+            command: launch.command,
+            args: launch.args,
+            cause,
+          }),
+      ),
+    );
+  }
   yield* launchEditorProcess(launch);
 });
 
@@ -903,10 +910,9 @@ const readGraphicalSessionEnv = Effect.fn("externalLauncher.readGraphicalSession
   Effect.orElseSucceed((): NodeJS.ProcessEnv => ({})),
 );
 
-const launchProcess = Effect.fn("externalLauncher.launchProcess")(function* (
+const launchAndUnref = Effect.fn("externalLauncher.launchAndUnref")(function* (
   launch: ProcessLaunch,
   onError: (cause: unknown) => ExternalLauncherError,
-  waitForExit = false,
 ): Effect.fn.Return<void, ExternalLauncherError, ChildProcessSpawner.ChildProcessSpawner> {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   // Inherited ELECTRON_RUN_AS_NODE would make Electron apps opened by this launcher run as Node and exit.
@@ -918,17 +924,7 @@ const launchProcess = Effect.fn("externalLauncher.launchProcess")(function* (
   });
 
   yield* spawner.spawn(command).pipe(
-    Effect.flatMap((handle) =>
-      waitForExit
-        ? Effect.all([handle.stderr.pipe(Stream.decodeText(), Stream.mkString), handle.exitCode], {
-            concurrency: "unbounded",
-          }).pipe(
-            Effect.flatMap(([stderr, exitCode]) =>
-              exitCode === 0 ? Effect.void : Effect.fail(stderr.trim() || `exit code ${exitCode}`),
-            ),
-          )
-        : handle.unref,
-    ),
+    Effect.flatMap((handle) => handle.unref),
     Effect.asVoid,
     Effect.scoped,
     Effect.mapError(onError),
@@ -939,7 +935,7 @@ const launchBrowser = Effect.fn("externalLauncher.launchBrowser")(function* (
   target: string,
 ): Effect.fn.Return<void, ExternalLauncherError, ChildProcessSpawner.ChildProcessSpawner> {
   const launch = yield* resolveBrowserLaunch(target);
-  return yield* launchProcess(
+  return yield* launchAndUnref(
     launch,
     (cause) =>
       new ExternalLauncherBrowserSpawnError({
@@ -970,17 +966,17 @@ const launchEditorProcess = Effect.fn("externalLauncher.launchEditorProcess")(fu
   if (spawnCommand.shell && launch.args.some((arg) => WINDOWS_SHIM_UNSAFE_ARG_PATTERN.test(arg))) {
     return yield* new ExternalLauncherUnsupportedTargetError({ editor: launch.editor });
   }
-  yield* launchProcess(
+  yield* launchAndUnref(
     {
       command: spawnCommand.command,
       args: spawnCommand.args,
       options: {
-        detached: launch.detached ?? launch.waitForExit !== true,
+        detached: launch.detached ?? true,
         shell: spawnCommand.shell,
         env: yield* readGraphicalSessionEnv(),
         stdin: "ignore",
         stdout: "ignore",
-        stderr: launch.waitForExit === true ? "pipe" : "ignore",
+        stderr: "ignore",
       },
     },
     (cause) =>
@@ -991,7 +987,6 @@ const launchEditorProcess = Effect.fn("externalLauncher.launchEditorProcess")(fu
         args: spawnCommand.args,
         cause,
       }),
-    launch.waitForExit,
   );
 });
 

@@ -10,7 +10,7 @@ import { T, useGT, useMessages, Var } from "gt-react";
 import { memo, use, useRef } from "react";
 import { BackgroundThreadContext } from "./backgroundThread";
 import { shortcutLabelForCommand } from "../../keybindings";
-import { OPEN_FAVORITE_EDITOR_ATTRIBUTE } from "./OpenInPickerShortcut";
+import { OPEN_FAVORITE_EDITOR_ATTRIBUTE, showOpenInEditorFailed } from "./OpenInPickerShortcut";
 import { usePreferredEditor } from "../../editorPreferences";
 import { editorLabelForPlatform } from "../../editorLabels";
 import type { MessageResolver } from "../../i18n/messages";
@@ -301,7 +301,9 @@ export const OpenInPicker = memo(function OpenInPicker({
       },
     });
     setPreferredEditor(editor);
-    return (await result)._tag === "Success";
+    if ((await result)._tag === "Success") return true;
+    showOpenInEditorFailed(editor, openInCwd);
+    return false;
   };
 
   const openFavoriteEditorShortcutLabel = shortcutLabelForCommand(
