@@ -2,6 +2,7 @@ import {
   AuthOrchestrationOperateScope,
   EDITORS,
   EditorId,
+  editorOpensFiles,
   EnvironmentAuthorizationError,
   EnvironmentId,
 } from "@t3tools/contracts";
@@ -69,7 +70,7 @@ export function usePreferredEditor(availableEditors: ReadonlyArray<EditorId>) {
 }
 
 function resolveAndPersistPreferredEditor(availableEditors: readonly EditorId[]): EditorId | null {
-  const availableEditorIds = new Set(availableEditors);
+  const availableEditorIds = new Set(availableEditors.filter(editorOpensFiles));
   let stored: EditorId | null = null;
   try {
     stored = getLocalStorageItem(LAST_EDITOR_KEY, EditorId);
@@ -78,7 +79,8 @@ function resolveAndPersistPreferredEditor(availableEditors: readonly EditorId[])
   }
   if (stored && availableEditorIds.has(stored)) return stored;
   const editor = EDITORS.find((editor) => availableEditorIds.has(editor.id))?.id ?? null;
-  if (editor) {
+  // A stored choice that cannot open files stays the Open in picker's default.
+  if (editor && stored === null) {
     try {
       setLocalStorageItem(LAST_EDITOR_KEY, editor, EditorId);
     } catch (error) {
